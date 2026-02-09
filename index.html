@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="it">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>S. Francesco Camerino - Historical Viewer</title>
+    <style>
+        /* --- Reset & Base --- */
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', 'Roboto', 'Segoe UI', sans-serif;
+            background-color: #121212;
+            color: white;
+        }
+
+        /* --- 3D Canvas --- */
+        #viewer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
+            outline: none;
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 18px;
+            color: rgba(255, 255, 255, 0.7);
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        /* --- Glassmorphism Panel Style --- */
+        .glass-panel {
+            background: rgba(30, 30, 30, 0.6);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            border-radius: 24px;
+            color: white;
+            z-index: 10;
+            box-sizing: border-box;
+            transition: all 0.3s ease;
+        }
+
+        /* --- Sidebar (Configurator) --- */
+        #sidebar {
+            position: absolute;
+            left: 20px;
+            top: 20px;
+            bottom: 20px;
+            width: 340px;
+            padding: 0;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        #sidebar::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        #sidebar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        #sidebar::-webkit-scrollbar-thumb {
+            background-color: rgba(255, 255, 255, 0.3);
+            border-radius: 10px;
+        }
+
+        /* --- Accordion Styles --- */
+        .accordion-section {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .accordion-section:last-child {
+            border-bottom: none;
+        }
+
+        .accordion-header {
+            padding: 15px 20px;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 600;
+            font-size: 14px;
+            color: rgba(255, 255, 255, 0.9);
+            transition: background 0.2s;
+        }
+
+        .accordion-header:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .accordion-icon {
+            transition: transform 0.3s ease;
+            width: 16px;
+            height: 16px;
+            opacity: 0.7;
+        }
+
+        .accordion-section.active .accordion-icon {
+            transform: rotate(180deg);
+        }
+
+        .accordion-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease-out;
+            background: rgba(0, 0, 0, 0.1);
+        }
+
+        .accordion-section.active .accordion-content {
+            max-height: 1000px;
+            transition: max-height 0.5s ease-in;
+        }
+
+        .content-padding {
+            padding: 20px;
+        }
+
+        /* --- Inspector Panel --- */
+        #inspector {
+            position: absolute;
+            right: 20px;
+            top: 20px;
+            width: 300px;
+            padding: 20px;
+            display: none;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+
+        /* --- Toolbar (Bottom Center) --- */
+        #toolbar {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 12px;
+            padding: 12px 24px;
+            border-radius: 50px;
+            align-items: center;
+        }
+
+        /* --- Typography & Elements --- */
+        h1 {
+            font-size: 22px;
+            font-weight: 600;
+            margin: 20px 20px 10px 20px;
+            letter-spacing: -0.5px;
+            background: linear-gradient(to right, #e0c097, #fff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        h2 {
+            font-size: 16px;
+            margin-top: 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        label {
+            display: block;
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.8);
+            margin-bottom: 6px;
+            font-weight: 500;
+        }
+
+        .control-group {
+            margin-bottom: 16px;
+        }
+
+        /* Inputs */
+        input[type="number"],
+        input[type="text"],
+        input[type="file"],
+        input[type="range"] {
+            width: 100%;
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 10px;
+            color: white;
+            font-family: inherit;
+            box-sizing: border-box;
+            transition: border-color 0.2s;
+        }
+
+        input[type="file"] {
+            padding: 6px;
+            font-size: 12px;
+        }
+
+        input[type="range"] {
+            padding: 0;
+            height: 6px;
+            background: #444;
+            border: none;
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            background: #e0c097;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        input[type="number"]:focus,
+        input[type="text"]:focus {
+            outline: none;
+            border-color: rgba(255, 255, 255, 0.5);
+            background: rgba(0, 0, 0, 0.4);
+        }
+
+        /* Buttons */
+        .main-btn {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 14px;
+            margin-top: 10px;
+        }
+
+        #btn-place-art {
+            background: rgba(224, 192, 151, 0.8);
+            color: #1a1a1a;
+            box-shadow: 0 4px 15px rgba(224, 192, 151, 0.3);
+        }
+
+        #btn-place-art:hover {
+            background: rgba(224, 192, 151, 1);
+            transform: translateY(-1px);
+        }
+
+        #btn-place-art.active {
+            background: #ff6b6b;
+            color: white;
+            box-shadow: 0 4px 15px rgba(255, 107, 107, 0.3);
+        }
+
+        .tool-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: none;
+            color: white;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .tool-btn:hover {
+            background: rgba(255, 255, 255, 0.25);
+        }
+
+        .tool-btn svg {
+            width: 20px;
+            height: 20px;
+            stroke: currentColor;
+            stroke-width: 2;
+        }
+
+        /* Inspector Table */
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .data-table th,
+        .data-table td {
+            text-align: left;
+            padding: 10px 4px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 13px;
+        }
+
+        .data-table th {
+            color: rgba(255, 255, 255, 0.6);
+            font-weight: 500;
+        }
+
+        #inspector-close {
+            cursor: pointer;
+            opacity: 0.6;
+        }
+
+        #inspector-close:hover {
+            opacity: 1;
+        }
+
+        #year-display {
+            font-family: 'Times New Roman', serif;
+            font-size: 2em;
+            font-weight: bold;
+            text-align: center;
+            margin-top: 10px;
+            color: #e0c097;
+        }
+    </style>
+    <!-- Import Map for Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.128.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+
+<body>
+
+    <!-- 3D Viewer Canvas -->
+    <div id="viewer">
+        <div id="loading">Caricamento S. Francesco...</div>
+    </div>
+
+    <!-- Sidebar (Floating Glass Panel) -->
+    <aside id="sidebar" class="glass-panel">
+        <h1>S. Francesco Camerino</h1>
+
+        <!-- Accordion Section 1: Timeline -->
+        <div class="accordion-section active">
+            <div class="accordion-header">
+                <span>⏳ Timeline Storica</span>
+                <svg class="accordion-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+            </div>
+            <div class="accordion-content">
+                <div class="content-padding">
+                    <div class="control-group">
+                        <label for="time-slider">Anno Corrente</label>
+                        <input type="range" id="time-slider" min="1000" max="1900" step="10" value="1300">
+                        <div id="year-display">1300</div>
+                    </div>
+                    <p style="font-size: 0.8em; color: #aaa;">
+                        Dalle origini (XIII sec.) al rifacimento neoclassico (XVIII sec.).
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Accordion Section 2: Curatore d'Arte -->
+        <div class="accordion-section">
+            <div class="accordion-header">
+                <span>🎨 Curatore d'Arte</span>
+                <svg class="accordion-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+            </div>
+            <div class="accordion-content">
+                <div class="content-padding">
+                    <div class="control-group">
+                        <label for="art-upload">Carica Immagine Opera</label>
+                        <input type="file" id="art-upload" accept="image/*">
+                    </div>
+
+                    <div id="curator-fields" style="display:none;">
+                        <div class="control-group">
+                            <label for="art-title">Titolo dell'Opera</label>
+                            <input type="text" id="art-title" placeholder="Es. Annunciazione">
+                        </div>
+                        <div class="control-group">
+                            <label for="art-year">Anno di Installazione</label>
+                            <input type="number" id="art-year" placeholder="Es. 1650">
+                        </div>
+                        <button id="btn-place-art" class="main-btn">POSIZIONA OPERA</button>
+                        <p style="font-size: 0.8em; color: #aaa; margin-top:10px;">
+                            Clicca sul pulsante, poi clicca su un muro interno per appendere il quadro.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </aside>
+
+    <!-- Toolbar (Bottom Floating Pill) -->
+    <div id="toolbar" class="glass-panel">
+        <button class="tool-btn" id="btn-center" title="Center View">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+        </button>
+        <button class="tool-btn" id="btn-reset" title="Reset Camera">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+            </svg>
+        </button>
+        <button class="tool-btn" id="btn-zoom-in" title="Zoom In">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                <line x1="11" y1="8" x2="11" y2="14" />
+                <line x1="8" y1="11" x2="14" y2="11" />
+            </svg>
+        </button>
+        <button class="tool-btn" id="btn-zoom-out" title="Zoom Out">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                <line x1="8" y1="11" x2="14" y2="11" />
+            </svg>
+        </button>
+    </div>
+
+    <!-- Inspector Panel (Floating Glass) -->
+    <div id="inspector" class="glass-panel">
+        <h2>
+            Dettagli Storici
+            <span id="inspector-close">&times;</span>
+        </h2>
+        <table class="data-table" id="inspector-table">
+            <!-- Rows injected via JS -->
+        </table>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- Configuration ---
+        const CONFIG = {
+            colors: {
+                bg: 0x1a1a1a,
+                stone: 0x888877, // Lighter stone
+                brick: 0xaa5544,
+                stucco: 0xeeeeee,
+                marble: 0xf0f0f0,
+                emissive: 0x444444,
+                highlight: 0xaa0000
+            }
+        };
+
+        // --- State ---
+        let state = {
+            currentYear: 1300, // DEFAULT YEAR > 1230 TO SHOW CHURCH
+            placingArtwork: false,
+            pendingArtworkTex: null,
+            sceneObjects: [],
+            artworks: [],
+            selectedObject: null
+        };
+
+        // --- Global Variables ---
+        let scene, camera, renderer, controls;
+        let raycaster, mouse;
+
+        // DOM Elements
+        const container = document.getElementById('viewer');
+        const loadingEl = document.getElementById('loading');
+
+        const slider = document.getElementById('time-slider');
+        const yearDisplay = document.getElementById('year-display');
+
+        const inspector = document.getElementById('inspector');
+        const inspectorTable = document.getElementById('inspector-table');
+        const inspectorClose = document.getElementById('inspector-close');
+
+        const btnReset = document.getElementById('btn-reset');
+        const btnCenter = document.getElementById('btn-center');
+        const btnZoomIn = document.getElementById('btn-zoom-in');
+        const btnZoomOut = document.getElementById('btn-zoom-out');
+
+        // Curator UI
+        const artUpload = document.getElementById('art-upload');
+        const curatorFields = document.getElementById('curator-fields');
+        const btnPlaceArt = document.getElementById('btn-place-art');
+        const inputArtTitle = document.getElementById('art-title');
+        const inputArtYear = document.getElementById('art-year');
+
+        init();
+        animate();
+
+        function init() {
+            // 1. Scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x2a2a2a); // Slightly lighter background
+            scene.fog = new THREE.FogExp2(0x2a2a2a, 0.015);
+
+            // 2. Camera - Increased distance for safety
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(60, 50, 60);
+            camera.lookAt(0, 5, 0);
+
+            // 3. Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // 4. Controls
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.target.set(0, 5, 0);
+
+            // 5. Lights - SUPER BRIGHT CONFIG
+            // Luce ambientale diffusa molto forte
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+            scene.add(ambientLight);
+
+            // Luce emisferica per riempimento (Cielo azzurro / Terra marrone)
+            const hemiLight = new THREE.HemisphereLight(0xddeeff, 0x443322, 1.0);
+            scene.add(hemiLight);
+
+            // Luce Direzionale (Sole) potente
+            const dirLight = new THREE.DirectionalLight(0xffddaa, 2.5);
+            dirLight.position.set(50, 80, 50);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 2048; // Migliore qualità ombre
+            dirLight.shadow.mapSize.height = 2048;
+            scene.add(dirLight);
+
+            // Luce di riempimento opposta per evitare ombre troppo scure
+            const fillLight = new THREE.DirectionalLight(0xaaddff, 0.8);
+            fillLight.position.set(-50, 40, -50);
+            scene.add(fillLight);
+
+            // 6. Ground
+            const groundGeo = new THREE.PlaneGeometry(200, 200);
+            const groundMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.8 });
+            const ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // 7. Interaction
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            // 8. Build Church - CHIESA SAN FRANCESCO CAMERINO
+            buildChurch();
+
+            if (loadingEl) loadingEl.style.display = 'none';
+
+            // --- Event Listeners ---
+            window.addEventListener('resize', onWindowResize);
+
+            // Toolbar
+            btnCenter.addEventListener('click', centerView);
+            btnReset.addEventListener('click', () => {
+                camera.position.set(60, 50, 60);
+                controls.target.set(0, 5, 0);
+            });
+            btnZoomIn.addEventListener('click', () => zoomCamera(-10));
+            btnZoomOut.addEventListener('click', () => zoomCamera(10));
+
+            // Inspector
+            inspectorClose.addEventListener('click', closeInspector);
+
+            // Click Handler
+            renderer.domElement.addEventListener('click', onMouseClick);
+
+            // Timeline
+            slider.addEventListener('input', (e) => {
+                updateTimeline(parseInt(e.target.value));
+            });
+
+            // Curator
+            artUpload.addEventListener('change', handleImageUpload);
+            btnPlaceArt.addEventListener('click', togglePlaceMode);
+
+            // Accordion click
+            document.querySelectorAll('.accordion-header').forEach(header => {
+                header.addEventListener('click', () => {
+                    const section = header.parentElement;
+                    section.classList.toggle('active');
+                });
+            });
+
+            // Initial Timeline Update
+            updateTimeline(state.currentYear);
+
+            // Auto-center after a slight delay
+            setTimeout(centerView, 100);
+        }
+
+        function buildChurch() {
+            // Helper
+            function createPart(geometry, material, data, position, rotation = [0, 0, 0], scale = [1, 1, 1]) {
+                const mesh = new THREE.Mesh(geometry, material);
+                mesh.position.set(...position);
+                mesh.rotation.set(...rotation);
+                mesh.scale.set(...scale);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                mesh.userData = data;
+                scene.add(mesh);
+                state.sceneObjects.push(mesh);
+                return mesh;
+            }
+
+            const matStone = new THREE.MeshStandardMaterial({ color: CONFIG.colors.stone, roughness: 0.9, name: 'Pietra Arenaria' });
+            const matBrick = new THREE.MeshStandardMaterial({ color: CONFIG.colors.brick, roughness: 0.8, name: 'Cotto' });
+            const matRoof = new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 0.8, name: 'Coppi' });
+            const matCusp = new THREE.MeshStandardMaterial({ color: 0x667788, roughness: 0.4, name: 'Piombo' });
+
+            // --- FASE 1: XIII Secolo (1230) - ORIGINI ---
+
+            // 1. Navata Unica (Corpo principale) - Semplice Scatola
+            createPart(
+                new THREE.BoxGeometry(14, 12, 32),
+                matStone,
+                {
+                    nome: "Navata Unica (XIII sec.)",
+                    anno: 1230,
+                    stile: "Romanico-Gotico",
+                    note: "Aula unica in muratura lapidea. Fondazione attribuita alla visita di San Francesco."
+                },
+                [0, 6, 0]
+            );
+
+            // 2. Tetto Navata
+            createPart(
+                new THREE.CylinderGeometry(9, 9, 32, 3, 1, false, 0, 6.3),
+                matRoof,
+                { nome: "Copertura a Capanna", anno: 1230, stile: "Romanico", note: "Copertura originaria a capriate lignee." },
+                [0, 15, 0],
+                [Math.PI / 2, Math.PI, 0]
+            );
+
+            // 3. Abside Poligonale (Esagonale)
+            createPart(
+                new THREE.CylinderGeometry(6, 6, 12, 6),
+                matStone,
+                {
+                    nome: "Abside Poligonale",
+                    anno: 1230,
+                    stile: "Gotico",
+                    note: "Abside con volta a ombrello e monofore trilobate originali."
+                },
+                [0, 6, -20], // Dietro la navata (z=-16 fine navata)
+                [0, Math.PI / 6, 0]
+            );
+
+            // Tetto Abside
+            createPart(
+                new THREE.ConeGeometry(7, 4, 6),
+                matRoof,
+                { nome: "Copertura Absidale", anno: 1230, stile: "Gotico", note: "Tetto a padiglione poligonale." },
+                [0, 14, -20],
+                [0, Math.PI / 6, 0]
+            );
+
+            // 4. Campanile (Fusto)
+            createPart(
+                new THREE.BoxGeometry(5, 22, 5),
+                matStone,
+                {
+                    nome: "Torre Campanaria",
+                    anno: 1290,
+                    stile: "Romanico",
+                    note: "Probabile riutilizzo di una torre della cinta muraria."
+                },
+                [9, 11, -12]
+            );
+
+
+            // --- FASE 2: XVIII Secolo (1759) - RISTRUTTURAZIONE CIARAFFONI ---
+
+            // 5. Facciata in Cotto
+            createPart(
+                new THREE.BoxGeometry(16, 14, 1.5),
+                matBrick,
+                {
+                    nome: "Facciata in Cotto (1759)",
+                    anno: 1759,
+                    stile: "Tardo Barocco / Neoclassico",
+                    note: "Progetto di Francesco Ciaraffoni. Maschera la fronte medievale. Laterizio a vista."
+                },
+                [0, 7, 16.5]
+            );
+
+            // Timpano Facciata
+            createPart(
+                new THREE.CylinderGeometry(1, 11, 1.5, 3, 1, false, 0, 6.3),
+                matBrick,
+                { nome: "Timpano", anno: 1759, stile: "Neoclassico", note: "Coronamento triangolare della facciata." },
+                [0, 15, 16.5],
+                [Math.PI / 2, Math.PI, 0]
+            );
+
+
+            // --- FASE 3: XX Secolo (1957) - COMPLETAMENTI ---
+
+            // 6. Cuspide Campanile
+            createPart(
+                new THREE.ConeGeometry(3.5, 8, 4),
+                matCusp,
+                {
+                    nome: "Cuspide (1957)",
+                    anno: 1957,
+                    stile: "Moderno",
+                    note: "Aggiunta post-bellica per slanciare la torre."
+                },
+                [9, 26, -12],
+                [0, Math.PI / 4, 0]
+            );
+        }
+
+        function updateTimeline(year) {
+            state.currentYear = year;
+            yearDisplay.innerText = year;
+
+            // Architecture
+            state.sceneObjects.forEach(obj => {
+                obj.visible = obj.userData.anno <= year;
+            });
+
+            // Artworks
+            state.artworks.forEach(art => {
+                art.visible = art.userData.anno <= year;
+            });
+        }
+
+        // --- Interaction ---
+        function onMouseClick(event) {
+            // Calculate mouse position relative to canvas
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            if (state.placingArtwork) {
+                handleArtworkPlacement();
+            } else {
+                handleSelection();
+            }
+        }
+
+        function handleSelection() {
+            // Check visible objects
+            const candidates = [...state.sceneObjects, ...state.artworks].filter(o => o.visible);
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(candidates);
+
+            if (intersects.length > 0) {
+                const object = intersects[0].object;
+                renderInspectorTable(object.userData);
+                inspector.style.display = 'block';
+            } else {
+                closeInspector();
+            }
+        }
+
+        function handleImageUpload(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function (evt) {
+                    const tex = new THREE.TextureLoader().load(evt.target.result);
+                    state.pendingArtworkTex = tex;
+                    curatorFields.style.display = 'block';
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function togglePlaceMode() {
+            state.placingArtwork = !state.placingArtwork;
+            if (state.placingArtwork) {
+                btnPlaceArt.classList.add('active');
+                btnPlaceArt.innerText = "CLICCA SUL MURO";
+                document.body.style.cursor = "crosshair";
+            } else {
+                btnPlaceArt.classList.remove('active');
+                btnPlaceArt.innerText = "POSIZIONA OPERA";
+                document.body.style.cursor = "default";
+            }
+        }
+
+        function handleArtworkPlacement() {
+            if (!state.pendingArtworkTex) return;
+
+            const candidates = state.sceneObjects.filter(o => o.visible);
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(candidates);
+
+            if (intersects.length > 0) {
+                const hit = intersects[0];
+                const normal = hit.face.normal.clone().applyQuaternion(hit.object.quaternion).normalize();
+
+                // Create Artwork Mesh
+                const width = 3;
+                const height = 4;
+                const geo = new THREE.PlaneGeometry(width, height);
+                const mat = new THREE.MeshStandardMaterial({ map: state.pendingArtworkTex, side: THREE.DoubleSide });
+                const mesh = new THREE.Mesh(geo, mat);
+
+                // Position slightly off wall
+                mesh.position.copy(hit.point).add(normal.multiplyScalar(0.05));
+                mesh.lookAt(hit.point.clone().add(normal));
+
+                // Metadata
+                const title = inputArtTitle.value || "Nuova Opera";
+                const year = parseInt(inputArtYear.value) || state.currentYear;
+                mesh.userData = {
+                    nome: title,
+                    anno: year,
+                    stile: "Opera Pittorica",
+                    note: "Caricata da utente."
+                };
+
+                scene.add(mesh);
+                state.artworks.push(mesh);
+
+                // Reset
+                togglePlaceMode();
+                updateTimeline(state.currentYear);
+                renderInspectorTable(mesh.userData);
+                inspector.style.display = 'block';
+            }
+        }
+
+        // --- Inspector Logic ---
+        function renderInspectorTable(data) {
+            inspectorTable.innerHTML = '';
+            for (const [key, value] of Object.entries(data)) {
+                if (key === 'id') continue;
+                const row = document.createElement('tr');
+                const label = key.charAt(0).toUpperCase() + key.slice(1);
+                row.innerHTML = `<th>${label}</th><td>${value}</td>`;
+                inspectorTable.appendChild(row);
+            }
+        }
+
+        function closeInspector() {
+            inspector.style.display = 'none';
+        }
+
+        // --- Standard Helpers ---
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function zoomCamera(amount) {
+            const vec = new THREE.Vector3();
+            camera.getWorldDirection(vec);
+            camera.position.addScaledVector(vec, amount * 0.5);
+        }
+
+        function centerView() {
+            const box = new THREE.Box3();
+            let hasObjects = false;
+
+            // Calculate bounds of visible objects
+            state.sceneObjects.forEach(obj => {
+                if (obj.visible) {
+                    box.expandByObject(obj);
+                    hasObjects = true;
+                }
+            });
+
+            if (!hasObjects) return;
+
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+
+            // Fit camera
+            const maxDim = Math.max(size.x, size.y, size.z);
+            const fov = camera.fov * (Math.PI / 180);
+            let cameraZ = Math.abs(maxDim / 2 * Math.tan(fov * 2));
+
+            cameraZ *= 2.0; // zoom out comfortable
+
+            const direction = new THREE.Vector3(1, 0.8, 1).normalize();
+            const newPos = center.clone().add(direction.multiplyScalar(cameraZ));
+
+            camera.position.copy(newPos);
+            camera.lookAt(center);
+            controls.target.copy(center);
+            controls.update();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+
+</html>
